@@ -1,0 +1,1 @@
+Fast, private expense tracker with charts and encrypted backups.

@@ -1,0 +1,159 @@
+# Fastlane setup based on FASTLANE_AUTOMATION_GUIDE.md
+
+# Ensure env is loaded before lanes
+def load_fastlane_env!
+  base = File.expand_path(__dir__)
+  candidates = [
+    File.join(base, '.env.fastlane'),
+    File.expand_path(File.join(base, '..', '.env.fastlane')),
+    File.join(base, '.env'),
+    File.expand_path(File.join(base, '..', '.env'))
+  ]
+  candidates.each do |p|
+    next unless File.exist?(p)
+    File.readlines(p, chomp: true).each do |line|
+      line = line.strip
+      next if line.empty? || line.start_with?('#')
+      if line =~ /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/
+        key = Regexp.last_match(1)
+        val = Regexp.last_match(2).strip.gsub(/\A['"]|['"]\z/, '')
+        if !ENV.key?(key) || ENV[key].to_s.strip.empty?
+          ENV[key] = val
+        end
+      end
+    end
+  end
+end
+
+default_platform(:ios)
+
+platform :ios do
+  desc "Validate iOS metadata only"
+  lane :validate_ios do
+    load_fastlane_env!
+    precheck
+  end
+
+  desc "Upload iOS metadata (no binary)"
+  lane :upload_ios_metadata do
+    load_fastlane_env!
+    deliver(
+      skip_binary_upload: true,
+      skip_screenshots: ENV['DELIVER_SKIP_SCREENSHOTS'] == '1',
+      force: true,
+      submit_for_review: false,
+      metadata_path: "fastlane/metadata"
+    )
+  end
+
+  desc "Upload iOS build (ipa) and metadata via Deliver"
+  lane :publish_ios do
+    load_fastlane_env!
+    ipa_path = ENV['IOS_IPA_PATH']
+    if ipa_path && !ipa_path.strip.empty?
+      deliver(
+        ipa: ipa_path,
+        skip_screenshots: ENV['DELIVER_SKIP_SCREENSHOTS'] == '1',
+        force: true,
+        submit_for_review: ENV['DELIVER_SUBMIT_FOR_REVIEW'] == '1',
+        metadata_path: "fastlane/metadata"
+      )
+    else
+      UI.message("IOS_IPA_PATH not set; uploading metadata only. Set DELIVER_SUBMIT_FOR_REVIEW=1 to submit.")
+      deliver(
+        skip_binary_upload: true,
+        skip_screenshots: ENV['DELIVER_SKIP_SCREENSHOTS'] == '1',
+        force: true,
+        submit_for_review: false,
+        metadata_path: "fastlane/metadata"
+      )
+    end
+  end
+end
+
+platform :android do
+  desc "Validate Play metadata/assets (no publish)"
+  lane :validate_android do
+    load_fastlane_env!
+    track = ENV.fetch('SUPPLY_TRACK', 'internal')
+    pkg = ENV['SUPPLY_PACKAGE_NAME'] || ENV.fetch('ANDROID_APP_ID')
+
+    # Resolve versionCode from track if not provided
+    vc = (ENV['SUPPLY_VERSION_CODE'].to_i rescue 0)
+    if vc <= 0
+      codes = google_play_track_version_codes(
+        json_key: ENV['GOOGLE_PLAY_JSON_KEY_PATH'],
+        package_name: pkg,
+        track: track
+      )
+      vc = codes.max if codes && codes.any?
+    end
+
+    supply(
+      validate_only: true,
+      json_key: ENV['GOOGLE_PLAY_JSON_KEY_PATH'],
+      package_name: pkg,
+      track: track,
+      version_code: vc,
+      skip_upload_changelogs: ENV['SUPPLY_SKIP_CHANGELOGS'] == '1'
+    )
+  end
+
+  desc "Upload Android metadata/assets only (no binary)"
+  lane :upload_android_metadata do
+    load_fastlane_env!
+    track = ENV.fetch('SUPPLY_TRACK', 'internal')
+    pkg = ENV['SUPPLY_PACKAGE_NAME'] || ENV.fetch('ANDROID_APP_ID')
+    supply(
+      json_key: ENV['GOOGLE_PLAY_JSON_KEY_PATH'],
+      package_name: pkg,
+      track: track,
+      skip_upload_aab: true,
+      skip_upload_apk: true,
+      skip_upload_images: ENV['SUPPLY_SKIP_IMAGES'] == '1',
+      skip_upload_screenshots: ENV['SUPPLY_SKIP_SCREENSHOTS'] == '1',
+      skip_upload_changelogs: ENV['SUPPLY_SKIP_CHANGELOGS'] == '1',
+      changes_not_sent_for_review: true
+    )
+  end
+
+  desc "Upload Android AAB/APK and metadata via Supply"
+  lane :publish_android do
+    load_fastlane_env!
+    track = ENV.fetch('SUPPLY_TRACK', 'internal')
+    pkg = ENV['SUPPLY_PACKAGE_NAME'] || ENV.fetch('ANDROID_APP_ID')
+    aab_path = ENV['ANDROID_AAB_PATH']
+    apk_path = ENV['ANDROID_APK_PATH']
+    status = ENV.fetch('SUPPLY_RELEASE_STATUS', 'draft')
+    user_fraction = ENV['SUPPLY_USER_FRACTION']
+
+    params = {
+      json_key: ENV['GOOGLE_PLAY_JSON_KEY_PATH'],
+      package_name: pkg,
+      track: track,
+      release_status: status,
+      skip_upload_images: ENV['SUPPLY_SKIP_IMAGES'] == '1',
+      skip_upload_screenshots: ENV['SUPPLY_SKIP_SCREENSHOTS'] == '1',
+      skip_upload_changelogs: ENV['SUPPLY_SKIP_CHANGELOGS'] == '1',
+      changes_not_sent_for_review: true
+    }
+
+    if user_fraction && !user_fraction.strip.empty?
+      params[:user_fraction] = user_fraction.to_f
+    end
+
+    if aab_path && !aab_path.strip.empty?
+      params[:aab] = aab_path
+      params[:skip_upload_apk] = true
+    elsif apk_path && !apk_path.strip.empty?
+      params[:apk] = apk_path
+      params[:skip_upload_aab] = true
+    else
+      UI.message("ANDROID_AAB_PATH/APK_PATH not set; uploading metadata only.")
+      params[:skip_upload_aab] = true
+      params[:skip_upload_apk] = true
+    end
+
+    supply(params)
+  end
+end

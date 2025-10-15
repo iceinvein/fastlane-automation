@@ -1,0 +1,20 @@
+# Fastlane and env
+fastlane/.env.fastlane
+fastlane/.env
+*.p8
+*.json
+*.keystore
+*.jks
+
+# Ruby/Bundler
+.bundle/
+vendor/
+Gemfile.lock
+
+# macOS
+.DS_Store
+
+# Fastlane outputs
+fastlane/report.xml
+fastlane/test_output/
+fastlane/Preview.html

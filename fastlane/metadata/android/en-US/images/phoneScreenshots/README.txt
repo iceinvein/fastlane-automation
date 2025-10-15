@@ -1,0 +1,1 @@
+Add 2–8 phone screenshots (PNG/JPG) that meet Play Store requirements.

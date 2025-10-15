@@ -1,0 +1,1 @@
+Add 1–8 seven-inch tablet screenshots (PNG/JPG) that meet Play Store requirements.
